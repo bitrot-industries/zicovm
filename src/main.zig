@@ -1,5 +1,5 @@
 const std = @import("std");
-const Hypervisor = @import("hypervisor_backend").Hypervisor;
+const Hypervisor = @import("hypervisor").Hypervisor;
 
 pub fn main() void {
     var hypervisor: Hypervisor = .{};

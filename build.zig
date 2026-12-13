@@ -18,44 +18,19 @@ const TestSteps = struct {
 };
 
 pub fn build(b: *std.Build) void {
+    const platform = selectPlatform(b.graph.host.result);
     const optimize = b.standardOptimizeOption(.{});
     const tests = TestSteps.init(b);
 
-    const hypervisor = createHypervisor(b, optimize, tests);
-    const exe = addApp(b, optimize, hypervisor);
+    const hypervisor = createHypervisor(b, optimize, tests, platform);
+
+    const imports = [_]std.Build.Module.Import{
+        .{ .name = "hypervisor", .module = hypervisor },
+    };
+
+    const exe = addApp(b, optimize, &imports);
 
     addRunStep(b, exe);
-}
-
-fn createHypervisor(
-    b: *std.Build,
-    optimize: std.builtin.OptimizeMode,
-    tests: TestSteps,
-) *std.Build.Module {
-    const platform = selectPlatform(b.graph.host.result);
-
-    const types = createNativeModule(
-        b,
-        "src/hypervisor/types.zig",
-        optimize,
-    );
-
-    const bindings = b.addTranslateC(.{
-        .root_source_file = b.path(platform.header),
-        .target = b.graph.host,
-        .optimize = optimize,
-        .link_libc = false,
-    });
-
-    const backend = createNativeModule(b, platform.source, optimize);
-
-    backend.addImport("abi", bindings.createModule());
-    backend.addImport("types", types);
-
-    addTest(b, tests, "hypervisor-backend", backend);
-    addTest(b, tests, "hypervisor-types", types);
-
-    return backend;
 }
 
 fn selectPlatform(target: std.Target) Platform {
@@ -82,14 +57,55 @@ fn selectPlatform(target: std.Target) Platform {
     };
 }
 
+fn createHypervisor(
+    b: *std.Build,
+    optimize: std.builtin.OptimizeMode,
+    tests: TestSteps,
+    platform: Platform,
+) *std.Build.Module {
+    const types = createNativeModule(
+        b,
+        "src/hypervisor/types.zig",
+        optimize,
+        &.{},
+    );
+
+    const bindings = b.addTranslateC(.{
+        .root_source_file = b.path(platform.header),
+        .target = b.graph.host,
+        .optimize = optimize,
+        .link_libc = false,
+    }).createModule();
+
+    const imports = [_]std.Build.Module.Import{
+        .{ .name = "abi", .module = bindings },
+        .{ .name = "types", .module = types },
+    };
+
+    const hypervisor = createNativeModule(
+        b,
+        platform.source,
+        optimize,
+        &imports,
+    );
+
+    addTest(b, tests, "hypervisor", hypervisor);
+    addTest(b, tests, "hypervisor-types", types);
+
+    return hypervisor;
+}
+
 fn addApp(
     b: *std.Build,
     optimize: std.builtin.OptimizeMode,
-    hypervisor: *std.Build.Module,
+    imports: []const std.Build.Module.Import,
 ) *std.Build.Step.Compile {
-    const app = createNativeModule(b, "src/main.zig", optimize);
-
-    app.addImport("hypervisor_backend", hypervisor);
+    const app = createNativeModule(
+        b,
+        "src/main.zig",
+        optimize,
+        imports,
+    );
 
     const exe = b.addExecutable(.{
         .name = "zicovm",
@@ -105,11 +121,13 @@ fn createNativeModule(
     b: *std.Build,
     source: []const u8,
     optimize: std.builtin.OptimizeMode,
+    imports: []const std.Build.Module.Import,
 ) *std.Build.Module {
     return b.createModule(.{
         .root_source_file = b.path(source),
         .target = b.graph.host,
         .optimize = optimize,
+        .imports = imports,
     });
 }
 
