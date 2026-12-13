@@ -1,3 +1,9 @@
-.vscode
-.zig-cache
-zig-out
+.zig-cache/
+zig-out/
+.DS_Store
+/.idea/
+/.cppls/
+/compile_commands.json
+/docs/
+*.md
+/.local-backups/
