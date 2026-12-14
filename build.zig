@@ -18,17 +18,18 @@ const TestSteps = struct {
 };
 
 pub fn build(b: *std.Build) void {
-    const platform = selectPlatform(b.graph.host.result);
+    const target = b.standardTargetOptions(.{});
+    const platform = selectPlatform(target.result);
     const optimize = b.standardOptimizeOption(.{});
     const tests = TestSteps.init(b);
 
-    const hypervisor = createHypervisor(b, optimize, tests, platform);
+    const hypervisor = createHypervisor(b, target, optimize, tests, platform);
 
     const imports = [_]std.Build.Module.Import{
         .{ .name = "hypervisor", .module = hypervisor },
     };
 
-    const exe = addApp(b, optimize, &imports);
+    const exe = addApp(b, target, optimize, &imports);
 
     addRunStep(b, exe);
 }
@@ -59,20 +60,22 @@ fn selectPlatform(target: std.Target) Platform {
 
 fn createHypervisor(
     b: *std.Build,
+    target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
     tests: TestSteps,
     platform: Platform,
 ) *std.Build.Module {
-    const types = createNativeModule(
+    const types = createModule(
         b,
         "src/hypervisor/types.zig",
+        target,
         optimize,
         &.{},
     );
 
     const bindings = b.addTranslateC(.{
         .root_source_file = b.path(platform.header),
-        .target = b.graph.host,
+        .target = target,
         .optimize = optimize,
         .link_libc = false,
     }).createModule();
@@ -82,9 +85,10 @@ fn createHypervisor(
         .{ .name = "types", .module = types },
     };
 
-    const hypervisor = createNativeModule(
+    const hypervisor = createModule(
         b,
         platform.source,
+        target,
         optimize,
         &imports,
     );
@@ -97,12 +101,14 @@ fn createHypervisor(
 
 fn addApp(
     b: *std.Build,
+    target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
     imports: []const std.Build.Module.Import,
 ) *std.Build.Step.Compile {
-    const app = createNativeModule(
+    const app = createModule(
         b,
         "src/main.zig",
+        target,
         optimize,
         imports,
     );
@@ -117,15 +123,16 @@ fn addApp(
     return exe;
 }
 
-fn createNativeModule(
+fn createModule(
     b: *std.Build,
     source: []const u8,
+    target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
     imports: []const std.Build.Module.Import,
 ) *std.Build.Module {
     return b.createModule(.{
         .root_source_file = b.path(source),
-        .target = b.graph.host,
+        .target = target,
         .optimize = optimize,
         .imports = imports,
     });
