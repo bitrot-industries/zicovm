@@ -42,7 +42,7 @@ fn selectPlatform(target: std.Target) Platform {
 
     switch (target.os.tag) {
         .linux => {
-            if (arch != .x86_64)
+            if (arch != .aarch64 and arch != .x86_64)
                 @panic("Linux requires aarch64 or x86_64");
 
             return .{
