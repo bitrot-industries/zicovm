@@ -4,5 +4,5 @@
     .fingerprint = 0xaf278d5d55057b76, // Changing this has security and trust implications.
     .minimum_zig_version = "0.17.1",
     .dependencies = .{},
-    .paths = .{ "build.zig", "build.zig.zon", ".zig-version", "src" },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
 }

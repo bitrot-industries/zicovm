@@ -1,5 +1,25 @@
 const std = @import("std");
 
+pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const platform = selectPlatform(target.result);
+    const optimize = b.standardOptimizeOption(.{});
+    const tests = TestSteps.init(b);
+
+    const hypervisor = createHypervisor(b, target, optimize, tests, platform);
+
+    const imports = [_]std.Build.Module.Import{
+        .{ .name = "hypervisor", .module = hypervisor },
+    };
+
+    const exe = addApp(b, target, optimize, &imports);
+
+    const run = b.addRunArtifact(exe);
+    run.addPassthruArgs();
+
+    b.step("run", "Run zicroVM").dependOn(&run.step);
+}
+
 const Platform = struct {
     source: []const u8,
     header: []const u8,
@@ -17,45 +37,30 @@ const TestSteps = struct {
     }
 };
 
-pub fn build(b: *std.Build) void {
-    const target = b.standardTargetOptions(.{});
-    const platform = selectPlatform(target.result);
-    const optimize = b.standardOptimizeOption(.{});
-    const tests = TestSteps.init(b);
-
-    const hypervisor = createHypervisor(b, target, optimize, tests, platform);
-
-    const imports = [_]std.Build.Module.Import{
-        .{ .name = "hypervisor", .module = hypervisor },
-    };
-
-    const exe = addApp(b, target, optimize, &imports);
-
-    addRunStep(b, exe);
-}
-
 fn selectPlatform(target: std.Target) Platform {
     const arch = target.cpu.arch;
 
-    return switch (target.os.tag) {
-        .linux => if (arch == .x86_64)
-            .{
+    switch (target.os.tag) {
+        .linux => {
+            if (arch != .x86_64)
+                @panic("Linux requires x86_64");
+
+            return .{
                 .source = "src/hypervisor/linux/kvm.zig",
                 .header = "src/hypervisor/linux/linux.h",
-            }
-        else
-            @panic("Linux requires x86_64"),
+            };
+        },
+        .macos => {
+            if (arch != .aarch64 and arch != .x86_64)
+                @panic("macOS requires aarch64 or x86_64");
 
-        .macos => if (arch == .aarch64 or arch == .x86_64)
-            .{
+            return .{
                 .source = "src/hypervisor/macos/hvf.zig",
                 .header = "src/hypervisor/macos/apple.h",
-            }
-        else
-            @panic("macOS requires aarch64 or x86_64"),
-
+            };
+        },
         else => @panic("Unsupported operating system"),
-    };
+    }
 }
 
 fn createHypervisor(
@@ -65,13 +70,11 @@ fn createHypervisor(
     tests: TestSteps,
     platform: Platform,
 ) *std.Build.Module {
-    const types = createModule(
-        b,
-        "src/hypervisor/types.zig",
-        target,
-        optimize,
-        &.{},
-    );
+    const types = b.createModule(.{
+        .root_source_file = b.path("src/hypervisor/types.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
 
     const bindings = b.addTranslateC(.{
         .root_source_file = b.path(platform.header),
@@ -85,13 +88,12 @@ fn createHypervisor(
         .{ .name = "types", .module = types },
     };
 
-    const hypervisor = createModule(
-        b,
-        platform.source,
-        target,
-        optimize,
-        &imports,
-    );
+    const hypervisor = b.createModule(.{
+        .root_source_file = b.path(platform.source),
+        .target = target,
+        .optimize = optimize,
+        .imports = &imports,
+    });
 
     addTest(b, tests, "hypervisor", hypervisor);
     addTest(b, tests, "hypervisor-types", types);
@@ -105,13 +107,12 @@ fn addApp(
     optimize: std.builtin.OptimizeMode,
     imports: []const std.Build.Module.Import,
 ) *std.Build.Step.Compile {
-    const app = createModule(
-        b,
-        "src/main.zig",
-        target,
-        optimize,
-        imports,
-    );
+    const app = b.createModule(.{
+        .root_source_file = b.path("src/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = imports,
+    });
 
     const exe = b.addExecutable(.{
         .name = "zicovm",
@@ -121,31 +122,6 @@ fn addApp(
     b.installArtifact(exe);
 
     return exe;
-}
-
-fn createModule(
-    b: *std.Build,
-    source: []const u8,
-    target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
-    imports: []const std.Build.Module.Import,
-) *std.Build.Module {
-    return b.createModule(.{
-        .root_source_file = b.path(source),
-        .target = target,
-        .optimize = optimize,
-        .imports = imports,
-    });
-}
-
-fn addRunStep(
-    b: *std.Build,
-    exe: *std.Build.Step.Compile,
-) void {
-    const run = b.addRunArtifact(exe);
-    run.addPassthruArgs();
-
-    b.step("run", "Run zicroVM").dependOn(&run.step);
 }
 
 fn addTest(

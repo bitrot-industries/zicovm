@@ -1,12 +1,2 @@
 .zig-cache/
 zig-out/
-.DS_Store
-/.idea/
-/.cppls/
-/.cppls.toml
-/compile_commands.json
-/docs/
-*.md
-/.local-backups/
-/scripts/build-linux.sh
-/zls.build.json
