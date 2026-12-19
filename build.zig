@@ -8,8 +8,17 @@ pub fn build(b: *std.Build) void {
 
     const hypervisor = createHypervisor(b, target, optimize, tests, platform);
 
+    const clap = b.dependency("clap", .{
+        .target = target,
+        .optimize = optimize,
+    });
+    const options = b.addOptions();
+    options.addOption([]const u8, "version", @import("build.zig.zon").version);
+
     const imports = [_]std.Build.Module.Import{
         .{ .name = "hypervisor", .module = hypervisor },
+        .{ .name = "clap", .module = clap.module("clap") },
+        .{ .name = "options", .module = options.createModule() },
     };
 
     const exe = addApp(b, target, optimize, &imports);
@@ -17,7 +26,7 @@ pub fn build(b: *std.Build) void {
     const run = b.addRunArtifact(exe);
     run.addPassthruArgs();
 
-    b.step("run", "Run zicroVM").dependOn(&run.step);
+    b.step("run", "Run zicovm").dependOn(&run.step);
 }
 
 const Platform = struct {
