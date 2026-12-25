@@ -1,149 +1,135 @@
 const std = @import("std");
 
 pub fn build(b: *std.Build) void {
-    const target = b.standardTargetOptions(.{});
-    const platform = selectPlatform(target.result);
-    const optimize = b.standardOptimizeOption(.{});
-    const tests = TestSteps.init(b);
+    const ctx = BuildContext.init(b);
 
-    const hypervisor = createHypervisor(b, target, optimize, tests, platform);
+    const arch = ctx.target.result.cpu.arch;
+    if (arch != .aarch64 and arch != .x86_64) {
+        @panic("zico requires aarch64 or x86_64");
+    }
 
+    var tests = TestSteps.init(b);
+
+    // 1. create zico module and executable
     const clap = b.dependency("clap", .{
-        .target = target,
-        .optimize = optimize,
+        .target = ctx.target,
+        .optimize = ctx.optimize,
     });
     const options = b.addOptions();
     options.addOption([]const u8, "version", @import("build.zig.zon").version);
-
-    const imports = [_]std.Build.Module.Import{
-        .{ .name = "hypervisor", .module = hypervisor },
+    const zico = ctx.createModule("src/zico/main.zig", &.{
         .{ .name = "clap", .module = clap.module("clap") },
         .{ .name = "options", .module = options.createModule() },
-    };
+    });
 
-    const exe = addApp(b, target, optimize, &imports);
+    ctx.addExecutable(.{
+        .name = "zico",
+        .module = zico,
+        .run = .{
+            .name = "run",
+            .description = "Run zico VMM",
+        },
+    });
 
-    const run = b.addRunArtifact(exe);
-    run.addPassthruArgs();
+    tests.addModuleTests("zico", zico);
 
-    b.step("run", "Run zicovm").dependOn(&run.step);
+    // 2. create orchestrator module and executable
+    const orchestrator = ctx.createModule("src/orchestrator/main.zig", &.{});
+
+    ctx.addExecutable(.{
+        .name = "orchestrator",
+        .module = orchestrator,
+        .run = .{
+            .name = "run-orchestrator",
+            .description = "Run the Orchestrator for zico VMMs",
+        },
+    });
+
+    tests.addModuleTests("orchestrator", orchestrator);
 }
 
-const Platform = struct {
-    source: []const u8,
-    header: []const u8,
+const BuildContext = struct {
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+
+    fn init(b: *std.Build) BuildContext {
+        return .{
+            .b = b,
+            .target = b.standardTargetOptions(.{}),
+            .optimize = b.standardOptimizeOption(.{}),
+        };
+    }
+
+    fn createModule(
+        self: *const BuildContext,
+        source: []const u8,
+        imports: []const std.Build.Module.Import,
+    ) *std.Build.Module {
+        return self.b.createModule(.{
+            .root_source_file = self.b.path(source),
+            .target = self.target,
+            .optimize = self.optimize,
+            .imports = imports,
+        });
+    }
+
+    fn addExecutable(
+        self: *const BuildContext,
+        options: ExecutableOptions,
+    ) void {
+        const b = self.b;
+
+        const exe = b.addExecutable(.{
+            .name = options.name,
+            .root_module = options.module,
+        });
+
+        b.installArtifact(exe);
+
+        const run = b.addRunArtifact(exe);
+        run.addPassthruArgs();
+
+        b.step(
+            options.run.name,
+            options.run.description,
+        ).dependOn(&run.step);
+    }
 };
 
 const TestSteps = struct {
     run: *std.Build.Step,
     install: *std.Build.Step,
+    b: *std.Build,
 
     fn init(b: *std.Build) TestSteps {
         return .{
             .run = b.step("test", "Run all tests"),
             .install = b.step("test-build", "Build and install tests"),
+            .b = b,
         };
+    }
+
+    fn addModuleTests(
+        self: *const TestSteps,
+        name: []const u8,
+        module: *std.Build.Module,
+    ) void {
+        const tests = self.b.addTest(.{
+            .name = self.b.fmt("{s}-test", .{name}),
+            .root_module = module,
+        });
+
+        self.run.dependOn(&self.b.addRunArtifact(tests).step);
+        self.install.dependOn(&self.b.addInstallArtifact(tests, .{}).step);
     }
 };
 
-fn selectPlatform(target: std.Target) Platform {
-    const arch = target.cpu.arch;
-
-    switch (target.os.tag) {
-        .linux => {
-            if (arch != .aarch64 and arch != .x86_64)
-                @panic("Linux requires aarch64 or x86_64");
-
-            return .{
-                .source = "src/hypervisor/linux/kvm.zig",
-                .header = "src/hypervisor/linux/linux.h",
-            };
-        },
-        .macos => {
-            if (arch != .aarch64 and arch != .x86_64)
-                @panic("macOS requires aarch64 or x86_64");
-
-            return .{
-                .source = "src/hypervisor/macos/hvf.zig",
-                .header = "src/hypervisor/macos/apple.h",
-            };
-        },
-        else => @panic("Unsupported operating system"),
-    }
-}
-
-fn createHypervisor(
-    b: *std.Build,
-    target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
-    tests: TestSteps,
-    platform: Platform,
-) *std.Build.Module {
-    const types = b.createModule(.{
-        .root_source_file = b.path("src/hypervisor/types.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-
-    const bindings = b.addTranslateC(.{
-        .root_source_file = b.path(platform.header),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = false,
-    }).createModule();
-
-    const imports = [_]std.Build.Module.Import{
-        .{ .name = "abi", .module = bindings },
-        .{ .name = "types", .module = types },
-    };
-
-    const hypervisor = b.createModule(.{
-        .root_source_file = b.path(platform.source),
-        .target = target,
-        .optimize = optimize,
-        .imports = &imports,
-    });
-
-    addTest(b, tests, "hypervisor", hypervisor);
-    addTest(b, tests, "hypervisor-types", types);
-
-    return hypervisor;
-}
-
-fn addApp(
-    b: *std.Build,
-    target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
-    imports: []const std.Build.Module.Import,
-) *std.Build.Step.Compile {
-    const app = b.createModule(.{
-        .root_source_file = b.path("src/main.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = imports,
-    });
-
-    const exe = b.addExecutable(.{
-        .name = "zicovm",
-        .root_module = app,
-    });
-
-    b.installArtifact(exe);
-
-    return exe;
-}
-
-fn addTest(
-    b: *std.Build,
-    steps: TestSteps,
+const ExecutableOptions = struct {
     name: []const u8,
     module: *std.Build.Module,
-) void {
-    const tests = b.addTest(.{
-        .name = name,
-        .root_module = module,
-    });
-
-    steps.run.dependOn(&b.addRunArtifact(tests).step);
-    steps.install.dependOn(&b.addInstallArtifact(tests, .{}).step);
-}
+    run: struct {
+        name: []const u8,
+        description: []const u8,
+    },
+};

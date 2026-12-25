@@ -39,7 +39,7 @@ const params = help_params ++ clap.parseParamsComptime(
     \\<command>  Command to execute: run.
 );
 const run_params = help_params ++ clap.parseParamsComptime(
-    \\--api-sock <path>  Unix socket file path, e.g. /tmp/zicovm.sock (server not implemented yet).
+    \\--api-sock <path>  Unix socket file path, e.g. /tmp/zico.sock (server not implemented yet).
     \\--config-file <path>  Configuration file path, e.g. vm.json (loading not implemented yet).
 );
 
@@ -158,8 +158,8 @@ pub fn printHelp(io: std.Io, topic: HelpTopic) !void {
         .run => &run_params,
     };
     const usage = switch (topic) {
-        .general => "Usage: zicovm ",
-        .run => "Usage: zicovm run ",
+        .general => "Usage: zico ",
+        .run => "Usage: zico run ",
     };
     var buffer: [512]u8 = undefined;
     var output: std.Io.File.Writer = .init(.stdout(), io, &buffer);
@@ -173,6 +173,6 @@ pub fn printHelp(io: std.Io, topic: HelpTopic) !void {
 pub fn printVersion(io: std.Io) !void {
     var buffer: [128]u8 = undefined;
     var output: std.Io.File.Writer = .init(.stdout(), io, &buffer);
-    try output.interface.print("zicovm {s}\n", .{options.version});
+    try output.interface.print("zico {s}\n", .{options.version});
     try output.interface.flush();
 }
