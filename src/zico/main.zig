@@ -3,12 +3,14 @@ const cli = @import("cli.zig");
 const log = std.log.scoped(.startup);
 
 pub fn main(init: std.process.Init) !void {
-    const command = cli.parse(init) catch |err| switch (err) {
-        error.InvalidArguments => std.process.exit(2),
-        else => return err,
+    const args = try init.minimal.args.toSlice(init.arena.allocator());
+    var diagnostic: cli.Diagnostic = .{};
+    const action = cli.parse(args[@min(1, args.len)..], &diagnostic) catch |err| {
+        try diagnostic.report(init.io, err);
+        std.process.exit(2);
     };
 
-    switch (command) {
+    switch (action) {
         .run => |run| {
             if (run.config_file) |path| {
                 log.err("Configuration file loading is not implemented; cannot load {s}", .{path});
@@ -20,7 +22,7 @@ pub fn main(init: std.process.Init) !void {
             }
             log.info("Startup arguments accepted", .{});
         },
-        .help => |topic| try cli.printHelp(init.io, topic),
+        .help => try cli.printHelp(init.io),
         .version => try cli.printVersion(init.io),
     }
 }

@@ -11,14 +11,9 @@ pub fn build(b: *std.Build) void {
     var tests = TestSteps.init(b);
 
     // 1. create zico module and executable
-    const clap = b.dependency("clap", .{
-        .target = ctx.target,
-        .optimize = ctx.optimize,
-    });
     const options = b.addOptions();
     options.addOption([]const u8, "version", @import("build.zig.zon").version);
     const zico = ctx.createModule("src/zico/main.zig", &.{
-        .{ .name = "clap", .module = clap.module("clap") },
         .{ .name = "options", .module = options.createModule() },
     });
 
