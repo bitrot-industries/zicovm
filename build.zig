@@ -10,11 +10,13 @@ pub fn build(b: *std.Build) void {
 
     var tests = TestSteps.init(b);
 
-    // 1. create zico module and executable
-    const options = b.addOptions();
-    options.addOption([]const u8, "version", @import("build.zig.zon").version);
+    // create cli module
+    const cli = ctx.createModule("src/cli//root.zig", &.{});
+    tests.addModuleTests("cli", cli);
+
+    // create zico module and executable
     const zico = ctx.createModule("src/zico/main.zig", &.{
-        .{ .name = "options", .module = options.createModule() },
+        .{ .name = "cli", .module = cli },
     });
 
     ctx.addExecutable(.{
@@ -28,7 +30,7 @@ pub fn build(b: *std.Build) void {
 
     tests.addModuleTests("zico", zico);
 
-    // 2. create orchestrator module and executable
+    // create orchestrator module and executable
     const orchestrator = ctx.createModule("src/orchestrator/main.zig", &.{});
 
     ctx.addExecutable(.{
@@ -110,12 +112,24 @@ const TestSteps = struct {
         name: []const u8,
         module: *std.Build.Module,
     ) void {
+        const test_name = self.b.fmt("test-{s}", .{name});
+
         const tests = self.b.addTest(.{
-            .name = self.b.fmt("{s}-test", .{name}),
+            .name = test_name,
             .root_module = module,
         });
 
-        self.run.dependOn(&self.b.addRunArtifact(tests).step);
+        const run = self.b.addRunArtifact(tests);
+
+        // register under the shared test step
+        self.run.dependOn(&run.step);
+
+        // register an individual test step
+        self.b.step(
+            test_name,
+            self.b.fmt("Run {s} tests", .{name}),
+        ).dependOn(&run.step);
+
         self.install.dependOn(&self.b.addInstallArtifact(tests, .{}).step);
     }
 };
