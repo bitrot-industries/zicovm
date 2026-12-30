@@ -15,8 +15,11 @@ pub fn build(b: *std.Build) void {
     tests.addModuleTests("cli", cli);
 
     // create zico module and executable
+    const options = b.addOptions();
+    options.addOption([]const u8, "version", @import("build.zig.zon").version);
     const zico = ctx.createModule("src/zico/main.zig", &.{
         .{ .name = "cli", .module = cli },
+        .{ .name = "options", .module = options.createModule() },
     });
 
     ctx.addExecutable(.{
