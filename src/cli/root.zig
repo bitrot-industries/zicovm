@@ -18,17 +18,6 @@ pub fn parse(
     }
 
     const arguments = try parse_arguments(Schema.Args, &args);
-    if (@hasDecl(Schema, "Validators") and Schema.Args != void) {
-        inline for (@typeInfo(Schema.Args).@"struct".field_names) |name| {
-            if (@hasDecl(Schema.Validators, name)) {
-                const validate = @field(Schema.Validators, name);
-                validate(@field(arguments, name)) catch |err| {
-                    printError("--{s}: {s}", .{ name, @errorName(err) });
-                    return err;
-                };
-            }
-        }
-    }
     return .{ .arguments = arguments };
 }
 
@@ -319,33 +308,4 @@ test "parse union action with arguments" {
     });
 
     try std.testing.expectEqual(true, result.action.version.verbose);
-}
-
-test "schema validators check supplied values and defaults but skip actions" {
-    const CLI = struct {
-        pub const Action = enum { help };
-
-        pub const Args = struct {
-            limit: usize = 0,
-        };
-
-        pub const Validators = struct {
-            pub fn limit(value: usize) error{ExpectedPositiveInteger}!void {
-                if (value == 0) return error.ExpectedPositiveInteger;
-            }
-        };
-    };
-
-    const valid = try parse(CLI, .{ .vector = &.{ "app", "--limit", "51200" } });
-    try std.testing.expectEqual(@as(usize, 51200), valid.arguments.limit);
-
-    try std.testing.expectError(error.ExpectedPositiveInteger, parse(CLI, .{
-        .vector = &.{ "app", "--limit", "0" },
-    }));
-    try std.testing.expectError(error.ExpectedPositiveInteger, parse(CLI, .{
-        .vector = &.{"app"},
-    }));
-
-    const help = try parse(CLI, .{ .vector = &.{ "app", "--help" } });
-    try std.testing.expectEqual(CLI.Action.help, help.action);
 }

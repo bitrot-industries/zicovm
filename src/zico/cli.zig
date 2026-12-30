@@ -11,12 +11,6 @@ const Schema = struct {
         @"config-file": ?[]const u8 = null,
         @"grpc-max-request-size": usize = 51200,
     };
-
-    pub const Validators = struct {
-        pub fn @"grpc-max-request-size"(value: usize) error{ExpectedPositiveInteger}!void {
-            if (value == 0) return error.ExpectedPositiveInteger;
-        }
-    };
 };
 
 pub fn prepare(init: std.process.Init) !?Schema.Args {
@@ -35,7 +29,13 @@ pub fn prepare(init: std.process.Init) !?Schema.Args {
             }
             return null;
         },
-        .arguments => |args| return args,
+        .arguments => |args| {
+            if (args.@"grpc-max-request-size" == 0) {
+                std.debug.print("error: --grpc-max-request-size: expected a positive integer byte count\n", .{});
+                return error.InvalidArguments;
+            }
+            return args;
+        },
     }
 }
 
