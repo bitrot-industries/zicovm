@@ -25,6 +25,18 @@ fn ParseResult(comptime Schema: type) type {
     return union(enum) { action: Schema.Action, arguments: Schema.Args };
 }
 
+fn flagName(comptime name: []const u8) []const u8 {
+    const flag = comptime blk: {
+        var bytes: [name.len + 2]u8 = undefined;
+        bytes[0..2].* = "--".*;
+        @memcpy(bytes[2..], name);
+        std.mem.replaceScalar(u8, &bytes, '_', '-');
+        break :blk bytes;
+    };
+
+    return &flag;
+}
+
 fn parse_action(
     comptime Action: type,
     iterator: std.process.Args.Iterator,
@@ -35,7 +47,7 @@ fn parse_action(
     switch (@typeInfo(Action)) {
         .@"enum" => |info| {
             inline for (info.field_names) |name| {
-                const flag = comptime "--" ++ name;
+                const flag = comptime flagName(name);
 
                 if (std.mem.eql(u8, arg, flag)) {
                     if (args.next()) |unexpected| {
@@ -51,7 +63,7 @@ fn parse_action(
             comptime std.debug.assert(info.tag_type != null);
 
             inline for (info.field_names, info.field_types) |name, T| {
-                const flag = comptime "--" ++ name;
+                const flag = comptime flagName(name);
 
                 if (std.mem.eql(u8, arg, flag)) {
                     return @unionInit(
@@ -93,7 +105,7 @@ fn parse_arguments(comptime Args: type, args: *std.process.Args.Iterator) !Args 
 
     next_arg: while (args.next()) |arg| {
         inline for (args_info.field_names, args_info.field_types) |name, T| {
-            const flag = comptime "--" ++ name;
+            const flag = comptime flagName(name);
 
             if (std.mem.eql(u8, arg, flag)) {
                 @field(counts, name) += 1;
@@ -128,7 +140,7 @@ fn parse_arguments(comptime Args: type, args: *std.process.Args.Iterator) !Args 
         args_info.field_types,
         args_info.field_attrs,
     ) |name, T, attr| {
-        const flag = comptime "--" ++ name;
+        const flag = comptime flagName(name);
 
         switch (@field(counts, name)) {
             0 => if (attr.defaultValue(T)) |default| {
@@ -209,7 +221,7 @@ test "parse named argument" {
         "app",
         "--port",
         "8080",
-        "--port_location",
+        "--port-location",
         "backwards",
         "--award",
     } };
@@ -273,7 +285,7 @@ test "parse supplied optional and enum arguments" {
 test "parse enum action without required arguments" {
     const CLI = struct {
         pub const Action = enum {
-            help,
+            show_help,
             version,
         };
 
@@ -283,17 +295,17 @@ test "parse enum action without required arguments" {
     };
 
     const result = try parse(CLI, .{
-        .vector = &.{ "app", "--help" },
+        .vector = &.{ "app", "--show-help" },
     });
 
-    try std.testing.expectEqual(CLI.Action.help, result.action);
+    try std.testing.expectEqual(CLI.Action.show_help, result.action);
 }
 
 test "parse union action with arguments" {
     const CLI = struct {
         pub const Action = union(enum) {
             help: void,
-            version: struct {
+            show_version: struct {
                 verbose: bool = false,
             },
         };
@@ -304,8 +316,8 @@ test "parse union action with arguments" {
     };
 
     const result = try parse(CLI, .{
-        .vector = &.{ "app", "--version", "--verbose" },
+        .vector = &.{ "app", "--show-version", "--verbose" },
     });
 
-    try std.testing.expectEqual(true, result.action.version.verbose);
+    try std.testing.expectEqual(true, result.action.show_version.verbose);
 }

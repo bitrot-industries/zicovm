@@ -1,6 +1,10 @@
 .{
     .name = .zicovm,
     .version = "0.0.0",
+    .versions = .{
+        .zico = "0.0.0",
+        .orchestrator = "0.0.0",
+    },
     .fingerprint = 0xaf278d5d55057b76, // Changing this has security and trust implications.
     .minimum_zig_version = "0.17.1",
     .dependencies = .{},

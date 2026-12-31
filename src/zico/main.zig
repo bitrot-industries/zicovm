@@ -1,17 +1,20 @@
 const std = @import("std");
+const parser = @import("cli");
 const cli = @import("cli.zig");
-const log = std.log.scoped(.startup);
 
 pub fn main(init: std.process.Init) !void {
-    const args = (cli.prepare(init) catch |err| switch (err) {
-        error.InvalidArguments => std.process.exit(2),
-        else => return err,
-    }) orelse return;
+    const result = try parser.parse(cli.Schema, init.minimal.args);
 
-    if (args.@"config-file") |path| {
-        log.err("Configuration file loading is not implemented; cannot load {s}", .{path});
-        std.process.exit(1);
+    switch (result) {
+        .action => |action| switch (action) {
+            .help => try cli.printHelp(init.io),
+            .version => try cli.printVersion(init.io),
+        },
+        .arguments => |args| {
+            if (args.grpc_max_request_size == 0) {
+                std.debug.print("error: --grpc-max-request-size: expected a positive integer byte count\n", .{});
+                return error.InvalidRequestSize;
+            }
+        },
     }
-    log.err("API server is not implemented; cannot listen on {s}", .{args.@"api-sock"});
-    std.process.exit(1);
 }
