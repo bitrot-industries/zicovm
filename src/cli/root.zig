@@ -25,18 +25,6 @@ fn ParseResult(comptime Schema: type) type {
     return union(enum) { action: Schema.Action, arguments: Schema.Args };
 }
 
-fn flagName(comptime name: []const u8) []const u8 {
-    const flag = comptime blk: {
-        var bytes: [name.len + 2]u8 = undefined;
-        bytes[0..2].* = "--".*;
-        @memcpy(bytes[2..], name);
-        std.mem.replaceScalar(u8, &bytes, '_', '-');
-        break :blk bytes;
-    };
-
-    return &flag;
-}
-
 fn parse_action(
     comptime Action: type,
     iterator: std.process.Args.Iterator,
@@ -200,6 +188,18 @@ fn parse_value_enum(comptime E: type, flag: []const u8, value: [:0]const u8) !E 
             printError("{s}: invalid value: '{s}'", .{ flag, value });
             return error.InvalidValue;
         };
+}
+
+fn flagName(comptime name: []const u8) []const u8 {
+    const flag = comptime blk: {
+        var bytes: [name.len + 2]u8 = undefined;
+        bytes[0..2].* = "--".*;
+        @memcpy(bytes[2..], name);
+        std.mem.replaceScalar(u8, &bytes, '_', '-');
+        break :blk bytes;
+    };
+
+    return &flag;
 }
 
 fn printError(comptime message: []const u8, args: anytype) void {
